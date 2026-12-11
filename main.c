@@ -72,13 +72,13 @@ int main(int argc, char *argv[]) {
         // bufの処理
         int i = 0;
         while(i < bytes_read) {
-            if(isalpha((unsigned char) buf[i])) {
+            if(isalpha((unsigned char) buf[i]) || buf[i] == '\'') {
                 // printf("%d\n", position_count); // デバッグ用
                 word[word_len++] = buf[i++];
                 position_count++;
             }else {
                 int end = word_len;
-                while(i < bytes_read && !(isalpha((unsigned char) buf[i]))) {
+                while(i < bytes_read && !(isalpha((unsigned char) buf[i]) || buf[i] == '\'')) {
                     i++;
                     position_count++;
                     word[end] = '\0';
@@ -98,7 +98,7 @@ int main(int argc, char *argv[]) {
         pre_bytes_read = bytes_read;
     }
     // EOFで終わった単語を処理するためにもう一回
-    if ((strcmp(word,"\0")) && isalpha((unsigned char)buf[pre_bytes_read - 1])){
+    if ((strcmp(word,"\0")) && (isalpha((unsigned char)buf[pre_bytes_read - 1]) || buf[pre_bytes_read - 1] == '\'')){
         // printf("%s\n",word); //デバッグ用
         //printf("%d\n", position_count); // デバッグ用
         // 取り出したwordの処理
