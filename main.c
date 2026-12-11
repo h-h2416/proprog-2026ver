@@ -50,6 +50,11 @@ void bubble_sort(hash_node *heap_table[]);
 
 int main(int argc, char *argv[]) {
     // 引数の解析
+    if (argc < 2) {
+        fprintf(stderr, "Usage: %s <filename> [options]\n", argv[0]);
+        print_options();
+        return 1;
+    }
     hash_node *hash_table[HASH_TABLE_SIZE] = {NULL};
     char *filename = argv[1];
     FILE *fp = fopen(filename, "r");
@@ -58,14 +63,14 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     if (analyze_argment(argc, argv) == 1) {
+        fclose(fp);
         return 1;
     }
     // ファイルの中身の処理
     int bytes_read = 0;
     char buf[BUF_SIZE];
-    char word[WORD_SIZE];
+    char word[WORD_SIZE] = "";
     int word_len = 0;
-    int pre_bytes_read = 0;
     int position_count = 1;
     int word_position = 1;
     while((bytes_read = fread(buf, 1, BUF_SIZE, fp)) > 0) {
@@ -74,7 +79,10 @@ int main(int argc, char *argv[]) {
         while(i < bytes_read) {
             if(isalpha((unsigned char) buf[i]) || buf[i] == '\'') {
                 // printf("%d\n", position_count); // デバッグ用
-                word[word_len++] = buf[i++];
+                if (word_len < WORD_SIZE - 1) {
+                    word[word_len++] = buf[i];
+                }
+                i++;
                 position_count++;
             }else {
                 int end = word_len;
@@ -95,10 +103,11 @@ int main(int argc, char *argv[]) {
                 } else{continue;}
             }
         }
-        pre_bytes_read = bytes_read;
     }
+    fclose(fp);
     // EOFで終わった単語を処理するためにもう一回
-    if ((strcmp(word,"\0")) && (isalpha((unsigned char)buf[pre_bytes_read - 1]) || buf[pre_bytes_read - 1] == '\'')){
+    if (word_len > 0) {
+        word[word_len] = '\0';
         // printf("%s\n",word); //デバッグ用
         //printf("%d\n", position_count); // デバッグ用
         // 取り出したwordの処理
@@ -171,25 +180,38 @@ int analyze_argment(int argc, char *argv[]) {
             option_s_flag = 1;
 
         } else if (strcmp(argv[i], "-f") == 0) {
-            option_f_flag = 1;
-            if (i + 1 < argc) {
-                prefix = argv[i + 1];
-                i++;
+            if (i + 1 >= argc) {
+                printf("Option -f requires an argument\n");
+                print_options();
+                return 1;
             }
+            option_f_flag = 1;
+            prefix = argv[++i];
 
         } else if (strcmp(argv[i], "-t") == 0) {
+            if (i + 1 >= argc) {
+                printf("Option -t requires an argument\n");
+                print_options();
+                return 1;
+            }
+            char *endptr;
+            long val = strtol(argv[++i], &endptr, 10);
+            if (argv[i][0] == '\0' || *endptr != '\0' || val <= 0 || val > INT_MAX) {
+                printf("Invalid value for -t: must be a positive integer\n");
+                print_options();
+                return 1;
+            }
             option_t_flag = 1;
-            if (i + 1 < argc) {
-                top_n = atoi(argv[i + 1]);
-                i++;
-            }
-        
+            top_n = (int)val;
+
         } else if (strcmp(argv[i], "-w") == 0) {
-            option_w_flag = 1;
-            if (i + 1 < argc) {
-                specific_word = argv[i + 1];
-                i++;
+            if (i + 1 >= argc) {
+                printf("Option -w requires an argument\n");
+                print_options();
+                return 1;
             }
+            option_w_flag = 1;
+            specific_word = argv[++i];
         
         } else {
             printf("Invalid option");
@@ -237,7 +259,7 @@ void add_hash_node(hash_node *hash_table[], hash_node *tail_node, char *word, in
     tmp_node -> positions = malloc(sizeof(int) * 8);
     if(tmp_node -> positions == NULL) perror("malloc");
     tmp_node -> positions[0] = word_position;
-    tmp_node -> capacity = 7;
+    tmp_node -> capacity = 8;
     tmp_node -> next = NULL;
 }
 
@@ -259,19 +281,18 @@ void add_word(hash_node *hash_table[], char *word, int word_position) {
         }
         // 該当する単語があった
         else if (!strcmp(word, aim_node -> word)) {
-            aim_node -> count++;
-            // capacity 8n-1,count 8n+1でないとき
-            if (aim_node -> capacity != aim_node -> count - 2) {
-                aim_node -> positions[aim_node -> count - 1] = word_position; 
-            } else {
-                // count 8n+1のとき
-                aim_node -> capacity += 8;
-                int *tmp = realloc(aim_node -> positions, aim_node -> capacity * sizeof(int));
-                if (tmp == NULL) perror("realloc");
+            if (aim_node -> count >= aim_node -> capacity) {
+                int new_capacity = aim_node -> capacity + 8;
+                int *tmp = realloc(aim_node -> positions, (size_t)new_capacity * sizeof(int));
+                if (tmp == NULL) {
+                    perror("realloc");
+                    exit(1);
+                }
                 aim_node -> positions = tmp;
-                aim_node -> positions[aim_node -> count - 1] = word_position; 
-
+                aim_node -> capacity = new_capacity;
             }
+            aim_node -> positions[aim_node -> count] = word_position;
+            aim_node -> count++;
         }
     }
 }
@@ -302,7 +323,7 @@ void print_s_flag (hash_node *hash_table[], int position_count) {
     printf("Total words: %d\n", total_words);
     printf("Unique words: %d\n", unique_words);
     printf("Average word length: %.2f\n", 
-        (double)word_length_total / total_words);
+        total_words > 0 ? (double)word_length_total / total_words : 0.0);
     printf("Longest word: ");
     for (int i = 0; i < HASH_TABLE_SIZE; i++) {
         hash_node *node = hash_table[i];
@@ -367,22 +388,31 @@ void print_f_flag(hash_node *hash_table[]) {
 
 void print_t_flag(hash_node *hash_table[]) {
     printf("=== TOP %d WORDS ===\n", top_n);
-    hash_node **heap_table = malloc(sizeof(hash_node*) * top_n);
+    hash_node **heap_table = malloc(sizeof(hash_node*) * (size_t)top_n);
+    if (heap_table == NULL) {
+        perror("malloc");
+        return;
+    }
     for(int i = 0; i < top_n; i++){
         heap_table[i] = NULL;
     }
     min_heap(hash_table, heap_table);
+    if (heap_table[0] == NULL) {
+        printf("No words found.\n");
+        free(heap_table);
+        return;
+    }
     bubble_sort(heap_table);
     int min_count = heap_table[0] -> count;
     int heap_len = 0;
-    while(heap_table[heap_len] != NULL){
+    while(heap_len < top_n && heap_table[heap_len] != NULL){
         heap_len++;
     }
     int ranking = 1;
     int index = heap_len - 1;
     while(index >= 0 && heap_table[index] -> count != min_count){
         int occurrence = heap_table[index] -> count;
-        while(occurrence == heap_table[index] -> count){
+        while(index >= 0 && occurrence == heap_table[index] -> count){
             printf("%d.\"%s\"- %d occurrence%s\n",ranking, heap_table[index] -> word,
                 heap_table[index] -> count, heap_table[index] -> count == 1? "":"s");
             index--;
@@ -514,7 +544,7 @@ void heap_arrange(hash_node *heap_table[]){
 
 void bubble_sort(hash_node *heap_table[]) {
     int heap_len = 0;
-    while(heap_table[heap_len] != NULL){
+    while(heap_len < top_n && heap_table[heap_len] != NULL){
         heap_len++;
     }
     for(int i = 0; i < heap_len - 1; i++) {
